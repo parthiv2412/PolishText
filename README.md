@@ -106,7 +106,7 @@ To stop automatic checking in one app, click the comma in the menu bar while you
 ## How it works
 
 ```mermaid
-flowchart LR
+flowchart TD
     A[You pause typing] --> B[Read the current paragraph]
     B --> C[Apple's on-device model suggests an edit]
     C --> D{Is it safe?}
