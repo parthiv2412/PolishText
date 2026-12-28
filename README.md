@@ -88,7 +88,8 @@ There is no ready-made download yet, so you build the app yourself. Open **Termi
 A comma appears in the menu bar when Polished is running.
 
 > **Updating?** macOS treats every new build as a new app. After you replace Polished, remove it from the Accessibility
-> list with **–**, then add it again with **+**.
+> list with **–**, then add it again with **+**. Switching it off and on isn't enough. To avoid this, create a code signing
+> certificate called `Polished Local Signing` in Keychain Access, and `build.sh` will sign every build with it.
 
 ## Use it
 
@@ -118,8 +119,8 @@ To stop automatic checking in one app, click the comma in the menu bar while you
 - **Read each suggestion before you accept it.** The model is small. It can miss mistakes or shift your meaning. Polished
   rejects suggestions that lose a number or a link, or that add a name, day or number it can tell you didn't write.
 - It only corrects English. Other languages are left as they are.
-- Replacing text has been tested in TextEdit and Google Chrome. Other apps may behave differently, and Google Docs probably
-  won't show the badge.
+- Replacing text has been tested in TextEdit, Google Chrome and the Claude app. Other apps may behave differently, and
+  Google Docs probably won't show the badge.
 
 ## How it works
 

@@ -54,8 +54,9 @@ enum TextAccess {
         }
 
         let app = AXUIElementCreateApplication(pid)
-        if let el: AXUIElement = attribute(app, kAXFocusedUIElementAttribute) {
+        if let el = focusedElement(app, pid, live: live) {
             AXUIElementSetMessagingTimeout(el, 0.5)
+            if isCodeOrTerminal(el) { throw AccessError.nothing }
             let subrole: String = attribute(el, kAXSubroleAttribute) ?? ""
             if subrole == kAXSecureTextFieldSubrole { throw AccessError.secure }
             if live && !isWritingField(el, subrole: subrole) { throw AccessError.nothing }
@@ -70,6 +71,49 @@ enum TextAccess {
         }
         guard !live, let copied = copySelection() else { throw AccessError.nothing }
         return target(copied, .copied, nil)
+    }
+
+    private static var lastFound: (pid: pid_t, element: AXUIElement)?
+    private static var lastSearch = Date.distantPast
+
+    /// Some Electron apps, such as Claude, have a focused text box but don't report it, so look for it in the window.
+    static func focusedElement(_ app: AXUIElement, _ pid: pid_t, live: Bool) -> AXUIElement? {
+        if let el: AXUIElement = attribute(app, kAXFocusedUIElementAttribute) { return el }
+        func isFocused(_ el: AXUIElement) -> Bool { attribute(el, kAXFocusedAttribute) ?? false }
+        if let found = lastFound, found.pid == pid, isFocused(found.element) { return found.element }
+        lastFound = nil
+        // The automatic check runs twice a second, so it searches less often than that.
+        if live, Date().timeIntervalSince(lastSearch) < 1.5 { return nil }
+        lastSearch = Date()
+        guard let window: AXUIElement = attribute(app, kAXFocusedWindowAttribute) else { return nil }
+        // Web pages are near the top of the window, so there is no need to read everything in it.
+        var level = [window], visited = 0
+        while !level.isEmpty, visited < 400 {
+            var next: [AXUIElement] = []
+            for el in level {
+                visited += 1
+                guard attribute(el, kAXRoleAttribute) as String? == "AXWebArea" else {
+                    next += attribute(el, kAXChildrenAttribute) ?? []
+                    continue
+                }
+                let query: [String: Any] = [
+                    "AXSearchKey": "AXTextFieldSearchKey", "AXDirection": "AXDirectionNext", "AXResultsLimit": 50,
+                ]
+                let fields = parameterized(el, "AXUIElementsForSearchPredicate", query as CFDictionary) as? [AXUIElement]
+                if let field = fields?.first(where: isFocused) {
+                    lastFound = (pid, field)
+                    return field
+                }
+            }
+            level = next
+        }
+        return nil
+    }
+
+    /// Terminal and code panes inside other apps are left alone, like terminal and code apps.
+    private static func isCodeOrTerminal(_ el: AXUIElement) -> Bool {
+        let classes: [String] = attribute(el, "AXDOMClassList") ?? []
+        return classes.contains { c in ["xterm", "monaco", "inputarea", "cm-content"].contains(where: c.hasPrefix) }
     }
 
     private static func isWritingField(_ el: AXUIElement, subrole: String) -> Bool {
