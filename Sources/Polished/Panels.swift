@@ -97,12 +97,25 @@ struct BadgeView: View {
 final class CardPanel: NSPanel {
     private weak var controller: Controller?
     private var anchor: CGRect?
+    /// Until then, losing the keyboard is a side effect of the tone menu closing.
+    private var holdUntil = Date.distantPast
 
     init(controller: Controller) {
         self.controller = controller
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         configure(self)
         contentView = ClickThroughHost(rootView: CardView(c: controller))
+        for name in [NSMenu.didSendActionNotification, NSMenu.didEndTrackingNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(menuUsed), name: name, object: nil)
+        }
+    }
+
+    /// Keeps the card open after its own menu is used. Clicking elsewhere to close the menu still closes the card.
+    @objc private func menuUsed(_ n: Notification) {
+        guard isVisible, let menu = n.object as? NSMenu, menu.supermenu == nil, !(menu.delegate is AppDelegate),
+            n.name == NSMenu.didSendActionNotification || frame.contains(NSEvent.mouseLocation)
+        else { return }
+        holdUntil = Date().addingTimeInterval(0.5)
     }
 
     override var canBecomeKey: Bool { true }
@@ -135,7 +148,11 @@ final class CardPanel: NSPanel {
         controller?.cardClosed()
     }
 
-    override func resignKey() { super.resignKey(); close() }
+    override func resignKey() {
+        super.resignKey()
+        guard Date() < holdUntil else { return close() }
+        DispatchQueue.main.async { [self] in if isVisible { makeKeyAndOrderFront(nil) } }
+    }
     override func cancelOperation(_ sender: Any?) { controller?.dismiss() }
 }
 
@@ -149,8 +166,13 @@ struct CardView: View {
                 Text("Polished").font(.system(size: 13, weight: .semibold)).foregroundStyle(Brand.ink)
                 Spacer()
                 if c.target != nil {
-                    Picker("Tone", selection: $c.style) { ForEach(Style.allCases) { Text($0.title).tag($0) } }
-                        .pickerStyle(.segmented).labelsHidden().controlSize(.small).fixedSize()
+                    Picker("Tone", selection: $c.style) {
+                        ForEach(Style.allCases) { style in
+                            if style == .fixOnly { Divider() }
+                            Text(style.title).tag(style)
+                        }
+                    }
+                    .pickerStyle(.menu).labelsHidden().fixedSize()
                 }
             }
             content
@@ -257,8 +279,7 @@ struct SettingsView: View {
                     }
                 }
                 Section("Tone") {
-                    tone(.professional, "Could you please send me the file?")
-                    tone(.fixOnly, "Hey, can you send me the file?")
+                    TonePicker(style: $c.style)
                 }
                 Section {
                     Toggle("Check when I pause typing", isOn: $c.live)
@@ -284,22 +305,47 @@ struct SettingsView: View {
         .frame(width: 500)
         .fixedSize(horizontal: false, vertical: true)
     }
+}
 
-    private func tone(_ style: Style, _ example: String) -> some View {
-        Button { c.style = style } label: {
-            HStack(spacing: 10) {
-                Image(systemName: c.style == style ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 17)).foregroundStyle(c.style == style ? Brand.action : Brand.faded)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(style.title).font(.system(size: 13, weight: .medium))
-                    Text(example).font(.system(size: 13, design: .serif)).foregroundStyle(.secondary)
+/// Every tone at a glance, with the same message rewritten in the chosen one.
+struct TonePicker: View {
+    @Binding var style: Style
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Grid(horizontalSpacing: 6, verticalSpacing: 6) {
+                ForEach(0..<3, id: \.self) { row in
+                    GridRow { ForEach(Style.allCases[(row * 3)..<(row * 3 + 3)]) { chip($0) } }
                 }
-                Spacer()
             }
-            .contentShape(Rectangle())
+            VStack(alignment: .leading, spacing: 8) {
+                Text(style.purpose).font(.system(size: 13)).foregroundStyle(Brand.ink)
+                Text(style.sample)
+                    .font(.system(size: 15, design: .serif)).foregroundStyle(Brand.ink).lineSpacing(3)
+                    .lineLimit(2, reservesSpace: true)
+                Text(Style.sampleDraft).strikethrough(color: Brand.redPen)
+                    .font(.system(size: 12)).foregroundStyle(Brand.faded)
+                    .lineLimit(2, reservesSpace: true)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(style.purpose) Example: \(style.sample)")
+        }
+        .padding(.vertical, 6)
+    }
+
+    private func chip(_ s: Style) -> some View {
+        Button { style = s } label: {
+            Text(s.title)
+                .font(.system(size: 13, weight: s == style ? .semibold : .medium))
+                .foregroundStyle(s == style ? Brand.onAction : Brand.ink)
+                .frame(maxWidth: .infinity, minHeight: 30)
+                .background(s == style ? Brand.action : Brand.line.opacity(0.6),
+                            in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityAddTraits(c.style == style ? .isSelected : [])
+        .accessibilityAddTraits(s == style ? .isSelected : [])
     }
 }
 

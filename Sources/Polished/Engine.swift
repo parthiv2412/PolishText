@@ -2,12 +2,6 @@ import Foundation
 import FoundationModels
 import NaturalLanguage
 
-enum Style: String, CaseIterable, Identifiable {
-    case professional, fixOnly
-    var id: String { rawValue }
-    var title: String { self == .professional ? "Professional" : "Fix only" }
-}
-
 enum EngineError: LocalizedError {
     case unavailable(String)
     case unusable
@@ -46,42 +40,8 @@ enum Engine {
         """
 
     private static func instructions(_ style: Style) -> String {
-        switch style {
-        case .professional:
-            return """
-                You are a copy editor. Fix every spelling, grammar and punctuation mistake, and reword the draft so \
-                it reads as clear, polite, professional business English. Replace slang and chat abbreviations. \
-                Keep it about as long as the draft and natural, never stiff or flowery. If the draft is already \
-                correct and professional, return it unchanged.
-                """ + "\n" + common + """
-
-                Examples:
-                <draft>hey can u send me teh report asap i need it for meeting</draft>
-                Could you please send me the report as soon as possible? I need it for the meeting.
-                <draft>He dont know where is the office.</draft>
-                He does not know where the office is.
-                <draft>they was talking about it since two weeks</draft>
-                They have been talking about it for two weeks.
-                <draft>tell my boss i am sick</draft>
-                Please tell my boss that I am sick.
-                """
-        case .fixOnly:
-            return """
-                You are a proofreader. Fix only spelling, grammar, capitalization and punctuation mistakes. Keep the \
-                writer's words and tone everywhere else. If there are no mistakes, return the draft unchanged.
-                """ + "\n" + common + """
-
-                Examples:
-                <draft>hey can you send me teh report, i need it for meeting</draft>
-                Hey, can you send me the report? I need it for the meeting.
-                <draft>He dont know where is the office.</draft>
-                He doesn't know where the office is.
-                <draft>we is working here since two years</draft>
-                We have been working here for two years.
-                <draft>i am not understand why she is not agree</draft>
-                I don't understand why she doesn't agree.
-                """
-        }
+        let examples = style.examples.map { "<draft>\($0.draft)</draft>\n\($0.edited)" }.joined(separator: "\n")
+        return "\(style.task)\n\(common)\n\nExamples:\n\(examples)"
     }
 
     /// Edits line by line, so line breaks, blank lines, indents and list markers survive exactly.
@@ -109,15 +69,51 @@ enum Engine {
     }
 
     private static func editLine(_ line: String, _ style: Style) async throws -> String {
-        let styles: [Style] = style == .professional ? [.professional, .fixOnly] : [.fixOnly]
-        for s in styles {
-            let session = LanguageModelSession(model: model, instructions: instructions(s))
-            let reply = try await session.respond(
-                to: "<draft>\(line)</draft>", options: GenerationOptions(samplingMode: .greedy))
-            let edited = clean(reply.content, original: line)
-            if isFaithful(edited, to: line) { return edited }
+        if style == .professional, let edited = try await ask(line, .professional, original: line) { return edited }
+        // Correcting first and changing the tone second is more reliable than doing both at once,
+        // and leaves plain corrections to offer if the new tone isn't safe.
+        let corrected = try await ask(line, .fixOnly, original: line)
+        guard style != .fixOnly, style != .professional else {
+            if let corrected { return corrected }
+            throw EngineError.unusable
         }
+        // A greeting or a sign-off has no tone to change.
+        if let corrected, corrected.split(separator: " ").count <= 2 { return corrected }
+        // The model tends to drop "Hi Sam," when it changes the tone, so the greeting is kept out of its reach.
+        let (greeting, message) = splitGreeting(corrected ?? line)
+        if let edited = try await ask(message, style, original: line) {
+            guard !greeting.isEmpty else { return edited }
+            let isRelaxed = [.friendly, .casual].contains(style)
+            return (isRelaxed ? greeting : greeting.replacingOccurrences(of: "Hey ", with: "Hello "))
+                + continuing(edited, from: message)
+        }
+        if let corrected { return corrected }
         throw EngineError.unusable
+    }
+
+    /// One request to the model. Returns nil if the answer isn't a safe edit of what the writer typed.
+    private static func ask(_ draft: String, _ style: Style, original: String) async throws -> String? {
+        let session = LanguageModelSession(model: model, instructions: instructions(style))
+        let reply = try await session.respond(
+            to: "<draft>\(draft)</draft>", options: GenerationOptions(samplingMode: .greedy))
+        let edited = clean(reply.content, original: original)
+        return isFaithful(edited, to: original) ? edited : nil
+    }
+
+    /// "Hi Sam, are you there?" becomes "Hi Sam, " and "are you there?".
+    static func splitGreeting(_ line: String) -> (greeting: String, message: String) {
+        guard let r = line.range(
+            of: #"^(?:hi|hey|hello|dear)(?: \p{L}[\p{L}.'’-]*){1,2}, +(?=\S+ \S)"#, options: [.regularExpression, .caseInsensitive])
+        else { return ("", line) }
+        return (String(line[r]), String(line[r.upperBound...]))
+    }
+
+    /// Drops the capital after "Hi Sam, ", except on "I" and on names.
+    static func continuing(_ edited: String, from message: String) -> String {
+        let first = edited.prefix { $0.isLetter }
+        let words = message.split { !$0.isLetter }
+        guard first != "I", !words.contains(first) else { return edited }
+        return edited.prefix(1).lowercased() + edited.dropFirst()
     }
 
     private static func split(_ line: String) -> (String, String, String) {
@@ -151,7 +147,10 @@ enum Engine {
         where s.count > 1 && s.hasPrefix(open) && s.hasSuffix(close) && !original.hasPrefix(open) {
             s = String(s.dropFirst().dropLast())
         }
-        return s.replacingOccurrences(of: #"\s*\n+\s*"#, with: " ", options: .regularExpression)
+        s = s.replacingOccurrences(of: #"\s*\n+\s*"#, with: " ", options: .regularExpression)
+        // Keep the comma after "Hi Sam,".
+        if original.hasSuffix(","), let last = s.last, last.isLetter { s += "," }
+        return s
     }
 
     private static let protectedPattern =
@@ -161,6 +160,14 @@ enum Engine {
         #"(?i)^(?:i'?m sorry,? but|sorry,? (?:but )?i (?:can|am)|(?:i|we) (?:cannot|can['’]t|am unable to|am not able to) (?:fulfill|assist|help|comply|provide|write|create|generate)|as an ai)"#
     private static let firstPerson = #"(?i)\b(?:i|im|me|my|mine|we|us|our|ours)\b"#
     private static let secondPerson = #"(?i)\b(?:u|ur|you|your|yours)\b"#
+
+    /// Something for the writer to fill in, such as [date].
+    private static let placeholder = #"\[[^\]]*\p{L}[^\]]*\]"#
+    private static let doubt = #"(?i)\b(?:might|perhaps|probably|possibly|(?:i|we|he|she|it|they|you|this|that) may)\b"#
+    private static let anyDoubt = #"(?i)\b(?:might|may|maybe|perhaps|probably|possibly|could|likely|possible|not sure|unsure)\b"#
+
+    private static let request =
+        #"(?i)^(?:(?:please|pls|plz|kindly|can|could|would|will|you|u|hey|hi) )*(?:write|compose|translate|summari[sz]e|explain|describe|generate|list)\b"#
 
     private static func matches(_ pattern: String, _ s: String) -> Bool {
         s.range(of: pattern, options: .regularExpression) != nil
@@ -188,6 +195,30 @@ enum Engine {
         return invented
     }
 
+    private static let timeWords: Set<String> = [
+        "today", "tonight", "tomorrow", "yesterday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday",
+        "sunday", "deadline",
+    ]
+    private static let shortTimeWords: Set<String> = ["tmrw", "tmr", "tmw", "tmrow", "tdy", "tonite", "yday", "ystrdy"]
+    private static let numberWords =
+        #"(?i)\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\w+teen|twenty|thirty|forty|fifty|\w+ty|hundred|thousand|half|noon|midnight)\b"#
+
+    /// True if the edit mentions a day or a number the writer didn't.
+    static func inventsDetail(_ edited: String, _ original: String) -> Bool {
+        func words(_ s: String) -> [String] { s.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init) }
+        let known = words(original)
+        for word in words(edited) where timeWords.contains(word) {
+            let isKnown = known.contains {
+                $0 == word || ($0.count > 3 && distance($0, word) <= 2) || ($0.count >= 3 && word.hasPrefix($0))
+                    || shortTimeWords.contains($0) || ($0.first == "2" && $0.count > 2)
+            }
+            if !isKnown { return true }
+        }
+        guard !matches(numberWords, original) else { return false }
+        let digits = original.filter(\.isNumber)
+        return words(edited).contains { w in w.allSatisfy(\.isNumber) && !digits.contains(w) }
+    }
+
     private static func distance(_ a: String, _ b: String) -> Int {
         let a = Array(a), b = Array(b)
         var row = Array(0...b.count)
@@ -213,7 +244,14 @@ enum Engine {
         if matches(firstPerson, original), !matches(firstPerson, edited),
             matches(secondPerson, edited), !matches(secondPerson, original)
         { return false }
-        guard !inventsName(edited, original) else { return false }
+        guard !(matches(placeholder, edited) && !matches(placeholder, original)) else { return false }
+        // "We might finish" must not turn into "We will finish".
+        guard !(matches(doubt, original) && !matches(anyDoubt, edited)) else { return false }
+        // "Write a poem" must stay a request, not turn into a poem.
+        if let verb = original.range(of: request, options: .regularExpression)
+            .flatMap({ original[$0].split(separator: " ").last }), !edited.localizedCaseInsensitiveContains(verb.dropLast())
+        { return false }
+        guard !inventsName(edited, original), !inventsDetail(edited, original) else { return false }
         var searchFrom = original.startIndex
         while let r = original.range(
             of: protectedPattern, options: .regularExpression, range: searchFrom..<original.endIndex)

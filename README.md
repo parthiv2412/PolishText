@@ -3,7 +3,7 @@
 </p>
 
 **Polished is a free, open-source writing assistant for the Mac.** It corrects your spelling and grammar, and rewrites
-your sentences in a professional tone, right where you are typing.
+your sentences in the tone you choose, right where you are typing.
 
 It uses the language model that Apple builds into macOS. Your text never leaves your Mac, it works offline, and there is
 no account, API key or subscription.
@@ -23,7 +23,7 @@ no account, API key or subscription.
 - **Checks as you write.** Pause for a moment and a small badge shows how many changes it suggests.
 - **Works on demand.** Press <kbd>⌃</kbd> <kbd>⌥</kbd> <kbd>P</kbd> to correct the selected text or the current paragraph.
 - **Shows every change.** New words are highlighted and removed words are crossed out. Nothing changes until you accept.
-- **Offers two tones.** *Professional* rewrites your text for work. *Fix only* corrects mistakes and keeps your own words.
+- **Offers nine tones.** From *Formal* to *Casual*, or *Fix only* to keep your own words. See [Tones](#tones).
 - **Leaves private apps alone.** Password fields, terminals, code editors and password managers are never read.
 
 <table>
@@ -32,6 +32,24 @@ no account, API key or subscription.
     <td><img src="docs/images/card-dark.png" alt="The same suggestion card in dark mode"></td>
   </tr>
 </table>
+
+## Tones
+
+This is one message in every tone. The draft was: *sorry to disturb you but i just wanted to ask if maybe you have time for a call tomorrow*
+
+| Tone | Use it for | Polished suggests |
+| --- | --- | --- |
+| **Professional** | Clear and polite, for everyday work. | I apologize for the interruption, but I would like to ask if you might have time for a call tomorrow. |
+| **Formal** | Official and respectful, for letters and applications. | I would be grateful if you could provide time for a call tomorrow. |
+| **Friendly** | Warm and natural, for people you know. | Sorry to bother you, but I just wanted to ask if you might have time for a call tomorrow. |
+| **Casual** | Relaxed, for quick chats. | Sorry to bother you, but do you have time for a call tomorrow? |
+| **Confident** | Direct and sure, without filler. | Do you have time for a call tomorrow? |
+| **Polite** | Tactful, for requests and difficult news. | Could you please confirm if you have time for a call tomorrow? |
+| **Concise** | The same message in fewer words. | Do you have time for a call tomorrow? |
+| **Simple** | Short, common words that anyone can follow. | Sorry to bother you. Do you have time for a call tomorrow? |
+| **Fix only** | Corrects mistakes and keeps your own words. | Sorry to disturb you, but I just wanted to ask if maybe you have time for a call tomorrow. |
+
+Change the tone on the suggestion card, in the menu bar or in **Settings**. Polished remembers your choice.
 
 ## What you need
 
@@ -85,7 +103,7 @@ To stop automatic checking in one app, click the comma in the menu bar while you
 **Check in [app name]**.
 
 <p align="center">
-  <img src="docs/images/settings-light.png" alt="The settings window, with the two tones, automatic checking and open at login" width="440">
+  <img src="docs/images/settings-light.png" alt="The settings window, with the nine tones, automatic checking and open at login" width="440">
 </p>
 
 ## Privacy
@@ -98,7 +116,7 @@ To stop automatic checking in one app, click the comma in the menu bar while you
 ## Limits
 
 - **Read each suggestion before you accept it.** The model is small. It can miss mistakes or shift your meaning. Polished
-  rejects suggestions that lose a number or a link, or that add a name it can tell you didn't write.
+  rejects suggestions that lose a number or a link, or that add a name, day or number it can tell you didn't write.
 - It only corrects English. Other languages are left as they are.
 - Replacing text has been tested in TextEdit and Google Chrome. Other apps may behave differently, and Google Docs probably
   won't show the badge.
@@ -117,7 +135,8 @@ flowchart TD
 
 | File | What it does |
 |---|---|
-| [`Engine.swift`](Sources/Polished/Engine.swift) | Instructions for the model, and the checks that reject unsafe suggestions |
+| [`Engine.swift`](Sources/Polished/Engine.swift) | Talks to the model, and the checks that reject unsafe suggestions |
+| [`Style.swift`](Sources/Polished/Style.swift) | The nine tones and their instructions |
 | [`TextAccess.swift`](Sources/Polished/TextAccess.swift) | Reads and replaces text in other apps |
 | [`Controller.swift`](Sources/Polished/Controller.swift) | Decides when to check, and which apps to skip |
 | [`WordDiff.swift`](Sources/Polished/WordDiff.swift) | Works out which words changed |

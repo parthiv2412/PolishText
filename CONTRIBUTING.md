@@ -27,7 +27,7 @@ Issues are public, so replace any private names or details in your examples firs
 
 ## Good to know
 
-- **Prompt examples can leak.** The model sometimes copies names and phrases from the examples in `Engine.swift` into
+- **Prompt examples can leak.** The model sometimes copies names and phrases from the examples in `Style.swift` into
   people's text. Never put names in them, and test each change on many different sentences with `--check`.
 - **Keep the safety checks.** Text is replaced only after Polished has confirmed that the selected text is still the
   original. Please don't weaken that, the password field check or the list of blocked apps.

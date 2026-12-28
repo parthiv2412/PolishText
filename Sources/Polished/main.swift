@@ -38,6 +38,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         if !controller.trusted { add("Finish Setup…", #selector(showSettings)) ; menu.addItem(.separator()) }
         add("Polish Text", #selector(polish), key: "p")
+        let tones = NSMenu()
+        for style in Style.allCases {
+            if style == .fixOnly { tones.addItem(.separator()) }
+            let i = tones.addItem(withTitle: style.title, action: #selector(chooseTone), keyEquivalent: "")
+            i.target = self
+            i.representedObject = style.rawValue
+            i.state = controller.style == style ? .on : .off
+        }
+        menu.addItem(withTitle: "Tone", action: nil, keyEquivalent: "").submenu = tones
         menu.addItem(.separator())
         add("Check Automatically", #selector(toggleLive), on: controller.live)
         if let app = controller.frontApp {
@@ -51,6 +60,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @MainActor @objc private func polish() {
         // Let the menu close, so the user's app has the keyboard again.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { self.controller.polishNow() }
+    }
+    @MainActor @objc private func chooseTone(_ item: NSMenuItem) {
+        if let style = (item.representedObject as? String).flatMap(Style.init) { controller.style = style }
     }
     @MainActor @objc private func toggleLive() { controller.live.toggle() }
     @MainActor @objc private func toggleApp() {

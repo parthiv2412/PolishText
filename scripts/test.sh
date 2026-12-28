@@ -3,5 +3,5 @@
 set -e
 cd "${0:A:h}/.."
 tmp=$(mktemp -d)
-swiftc -swift-version 5 Tests/main.swift Sources/Polished/{Engine,TextAccess,WordDiff}.swift -o "$tmp/tests"
+swiftc -swift-version 5 Tests/main.swift Sources/Polished/{Engine,Style,TextAccess,WordDiff}.swift -o "$tmp/tests"
 "$tmp/tests"
